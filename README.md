@@ -50,7 +50,7 @@ Aplicación Android personal para gestionar tarjetas de crédito, cuentas de aho
 |---|---|
 | Lenguaje | Kotlin |
 | UI | Jetpack Compose + Material Design 3 |
-| Arquitectura | MVVM + Clean Architecture |
+| Arquitectura | MVVM + Clean Architecture Multi-módulo (`:app`, `:core:*`, `:feature:*`) |
 | Base de datos | Room (SQLite) v6 |
 | Inyección de dependencias | Hilt |
 | Navegación | Navigation Compose + HorizontalPager (swipe entre pestañas) |
@@ -71,14 +71,29 @@ Aplicación Android personal para gestionar tarjetas de crédito, cuentas de aho
 
 ---
 
+## Módulos
+
+- **`:app`** — Punto de entrada, navegación (`NavGraph` + `HorizontalPager`), notificaciones y `WorkManager`.
+- **`:core:domain`** — Modelos de dominio, casos de uso, contrato `FinanceRepository` y pruebas unitarias (Kotlin JVM puro).
+- **`:core:data`** — Room (v6 + migraciones 1→6), `FinanceRepositoryImpl`, mappers, `BackupService` y módulos Hilt.
+- **`:core:ui`** — Tema Material 3 y componentes Compose compartidos.
+- **`:feature:home`**, **`:feature:cards`**, **`:feature:accounts`**, **`:feature:transactions`**, **`:feature:reports`**, **`:feature:settings`** — Pantallas y ViewModels desacoplados por funcionalidad.
+
+Consulta [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md) para el árbol detallado y grafo de dependencias.
+
+---
+
 ## Build
 
 ```bash
-# Debug
-./gradlew assembleDebug
+# Compilar APK Debug
+./gradlew :app:assembleDebug
 
-# Release
-./gradlew assembleRelease
+# Ejecutar pruebas unitarias de dominio
+./gradlew :core:domain:test
+
+# Compilar APK Release
+./gradlew :app:assembleRelease
 ```
 
 ---
