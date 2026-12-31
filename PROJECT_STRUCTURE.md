@@ -1,178 +1,176 @@
 # Estructura del Proyecto — Finanzas Personales
 
-## Raíz
+## Raíz y Módulos Gradle
 
 ```
 Finanzas/
-├── app/                        # Módulo principal
-├── gradle/wrapper/             # Gradle wrapper
-├── .kiro/                      # Specs y configuración Kiro
+├── app/                        # :app — Ensamblado, navegación, WorkManager y notificaciones
+├── core/
+│   ├── domain/                 # :core:domain — Modelos, casos de uso y contrato de repositorio (Kotlin puro)
+│   ├── data/                   # :core:data — Room, repositorio, mappers, backup JSON y módulos Hilt
+│   └── ui/                     # :core:ui — Tema Material 3 y componentes Compose reutilizables
+├── feature/
+│   ├── home/                   # :feature:home — Resumen financiero y próximos pagos
+│   ├── cards/                  # :feature:cards — Listado, detalle y alta/edición de tarjetas
+│   ├── accounts/               # :feature:accounts — Listado, detalle y alta/edición de cuentas
+│   ├── transactions/           # :feature:transactions — Movimientos unificados con búsqueda y filtros
+│   ├── reports/                # :feature:reports — Reportes, proyecciones y métricas
+│   └── settings/               # :feature:settings — Backup, mantenimiento y ajustes
+├── gradle/
+│   ├── libs.versions.toml      # Version Catalog centralizado
+│   └── wrapper/
 ├── README.md
 ├── PROJECT_STRUCTURE.md
-├── build.gradle.kts            # Build raíz
-└── settings.gradle.kts
+├── build.gradle.kts            # Configuración común de subproyectos
+└── settings.gradle.kts         # Declaración de los 10 módulos
 ```
 
 ---
 
-## Árbol de código fuente
+## Grafo de dependencias entre módulos
 
 ```
+                  :app
+    ┌───────┬───────┼───────┬───────────┐
+    ▼       ▼       ▼       ▼           ▼
+:feature:*  │   :core:data  :core:ui  :core:domain
+ (6 mód.)   │       │          │        ▲
+    │       │       └────┬─────┘        │
+    └───────┴────────────┴──────────────┘
+```
+
+- **`:core:domain`** no depende de Android ni de ningún otro módulo (`org.jetbrains.kotlin.jvm`).
+- **`:core:data`** implementa `FinanceRepository`, encapsula Room + Gson y expone los bindings de Hilt.
+- **`:core:ui`** centraliza `FinanceTheme` y los diálogos/tarjetas compartidas entre features.
+- **`:feature:*`** son módulos independientes entre sí; no dependen unos de otros y se conectan únicamente a través del grafo de navegación en `:app`.
+- **`:feature:settings`** depende además de `:core:data` para utilizar `BackupService`.
+
+---
+
+## Árbol de código fuente por módulo
+
+### `:app`
+```
 app/src/main/java/com/finanzas/personales/
-│
-├── data/
-│   ├── local/
-│   │   ├── dao/
-│   │   │   ├── CreditCardDao.kt          CRUD tarjetas + updateCardPaymentInfo
-│   │   │   ├── PurchaseDao.kt            CRUD compras + updateMultiplePaidInstallments
-│   │   │   ├── SavingsAccountDao.kt      CRUD cuentas + getAccountByIdFlow
-│   │   │   ├── ExpenseDao.kt
-│   │   │   ├── IncomeDao.kt
-│   │   │   └── CardPaymentDao.kt         Historial de abonos a tarjetas
-│   │   │
-│   │   ├── entities/
-│   │   │   ├── CreditCardEntity.kt       availableLimit, lastCutoffDate, lastCutoffPayment,
-│   │   │   │                             pendingMinimumPayment, minimumPaymentPercentage
-│   │   │   ├── PurchaseEntity.kt         paidInstallments
-│   │   │   ├── SavingsAccountEntity.kt
-│   │   │   ├── ExpenseEntity.kt
-│   │   │   ├── ExpenseCategory.kt
-│   │   │   ├── IncomeEntity.kt
-│   │   │   ├── IncomeCategory.kt
-│   │   │   └── CardPaymentEntity.kt      amount, paymentType, cutoffDate, paymentDate
-│   │   │
-│   │   └── database/
-│   │       ├── FinanceDatabase.kt        Room v6, 6 entidades
-│   │       ├── Migrations.kt             MIGRATION_1_2 … MIGRATION_5_6
-│   │       ├── Converters.kt
-│   │       └── DatabaseCallback.kt
-│   │
-│   ├── models/
-│   │   └── BackupData.kt                 v2.0: CreditCardBackup, PurchaseBackup,
-│   │                                     SavingsAccountBackup, ExpenseBackup,
-│   │                                     IncomeBackup, CardPaymentBackup
-│   │
-│   └── repository/
-│       ├── FinanceRepository.kt          Interfaz completa
-│       ├── FinanceRepositoryImpl.kt      Implementación + addPayment (3 ramas)
-│       │                                 + recalculateNextCutoffPayment
-│       │                                 + repairInstallments
-│       │                                 + insertCardPaymentRecord
-│       └── BackupService.kt             Exportación/importación JSON v2.0
-│
-├── domain/
+├── ui/navigation/
+│   ├── AppScaffold.kt               HorizontalPager (swipe entre 5 pestañas) + NavGraph
+│   ├── NavGraph.kt                  Ruta "main" contiene el pager; detalles en stack
+│   ├── BottomNavigationBar.kt       Barra inferior sincronizada con PagerState
+│   └── Screen.kt                    Rutas selladas
+├── di/
+│   └── WorkManagerModule.kt         Programación periódica de recordatorios
+├── work/
+│   └── PaymentReminderWorker.kt     Worker diario de notificaciones
+├── utils/
+│   └── NotificationHelper.kt        Canales y notificaciones de recordatorio
+├── FinanceApplication.kt
+└── MainActivity.kt
+```
+
+### `:core:domain`
+```
+core/domain/src/
+├── main/java/com/finanzas/personales/domain/
 │   ├── models/
 │   │   ├── CreditCard.kt                lastCutoffPayment, minimumPaymentPercentage
 │   │   ├── Purchase.kt                  getInstallmentsDueInCutoff, getRemainingInstallments
 │   │   ├── SavingsAccount.kt
 │   │   ├── Expense.kt
-│   │   ├── Income.kt
+│   │   ├── ExpenseCategory.kt
+│   │   ├── Income.kt                    incluye IncomeCategory
 │   │   ├── CardPayment.kt               paymentType: CAPITAL | MINIMUM_PAYMENT | MARK_AS_PAID
 │   │   ├── PaymentType.kt
 │   │   ├── PaymentDue.kt
 │   │   ├── FinancialSummary.kt
 │   │   ├── FinanceError.kt
-│   │   ├── InstallmentDetail.kt
-│   │   ├── CutoffPaymentBreakdown.kt
-│   │   ├── Mappers.kt                   toDomain / toEntity para todas las entidades
+│   │   ├── InstallmentDetail.kt         incluye CutoffPaymentBreakdown
 │   │   └── Result.kt
-│   │
+│   ├── repository/
+│   │   └── FinanceRepository.kt         Contrato principal de operaciones financieras
 │   └── usecases/
+│       ├── AddExpenseUseCase.kt
+│       ├── AddIncomeUseCase.kt
 │       ├── AddPaymentUseCase.kt
 │       ├── AddPurchaseUseCase.kt
 │       ├── CalculateCardPaymentUseCase.kt
 │       ├── CalculateFinancialSummaryUseCase.kt
 │       ├── CalculateMinimumPaymentUseCase.kt
-│       └── GetUpcomingPaymentsUseCase.kt   usa lastCutoffPayment como monto histórico
-│
-├── ui/
-│   ├── screens/
-│   │   ├── home/
-│   │   │   ├── HomeScreen.kt            4 KPIs reactivos + próximos pagos
-│   │   │   └── HomeViewModel.kt         Flow reactivo sobre 3 colecciones Room
-│   │   │
-│   │   ├── cards/
-│   │   │   ├── CreditCardsScreen.kt     Badge cuotas activas + pago mínimo estimado
-│   │   │   ├── CreditCardsViewModel.kt  combine(cards, purchases) reactivo
-│   │   │   ├── CardDetailScreen.kt      Historial pagos + compras, filtros colapsables
-│   │   │   ├── CardDetailViewModel.kt   observeAccountData, observePurchases, observePayments
-│   │   │   ├── AddEditCardScreen.kt     minimumPaymentPercentage configurable
-│   │   │   └── AddEditCardViewModel.kt
-│   │   │
-│   │   ├── accounts/
-│   │   │   ├── SavingsAccountsScreen.kt
-│   │   │   ├── SavingsAccountsViewModel.kt
-│   │   │   ├── AccountDetailScreen.kt   Flow reactivo (cuenta + gastos + ingresos)
-│   │   │   ├── AccountDetailViewModel.kt observeAccountData con combine de 3 flows
-│   │   │   ├── AddEditAccountScreen.kt
-│   │   │   └── AddEditAccountViewModel.kt
-│   │   │
-│   │   ├── transactions/
-│   │   │   ├── TransactionsScreen.kt    Búsqueda + filtros (tipo, categoría, fecha)
-│   │   │   ├── TransactionsViewModel.kt combine de 8 flows
-│   │   │   └── TransactionUiModel.kt
-│   │   │
-│   │   ├── reports/
-│   │   │   ├── ReportsScreen.kt         6 secciones: KPIs, balance, deuda por tarjeta,
-│   │   │   │                            proyección 6 meses, categorías, próximos pagos
-│   │   │   └── ReportsViewModel.kt      combine de 5 flows, sin Vico
-│   │   │
-│   │   └── settings/
-│   │       ├── SettingsScreen.kt        Backup, reparación, ajuste de cupo
-│   │       └── SettingsViewModel.kt     repairInstallments, recalculateAllMinimumPayments,
-│   │                                    adjustAvailableLimit
-│   │
-│   ├── components/
-│   │   ├── AddPaymentDialog.kt          Abono capital / pago mínimo / Ya pagué el mínimo
-│   │   ├── AddPurchaseDialog.kt
-│   │   ├── AddExpenseDialog.kt
-│   │   ├── AddIncomeDialog.kt (si existe)
-│   │   ├── CreditCardItem.kt            Badge compras activas + lastCutoffPayment
-│   │   ├── FinancialSummaryCard.kt
-│   │   ├── AnimatedListItem.kt
-│   │   └── ChartCard.kt
-│   │
-│   ├── navigation/
-│   │   ├── AppScaffold.kt               HorizontalPager (swipe entre 5 pestañas) + NavGraph
-│   │   ├── NavGraph.kt                  Ruta "main" contiene el pager; detalles en stack
-│   │   ├── BottomNavigationBar.kt       SwipeableBottomNavigationBar con targetPage
-│   │   └── Screen.kt                   Rutas selladas
-│   │
-│   └── theme/
-│       ├── Color.kt
-│       ├── Theme.kt
-│       └── Type.kt
-│
-├── di/
-│   ├── DatabaseModule.kt               Provee DAOs + migración 5→6 registrada
-│   ├── RepositoryModule.kt
-│   └── WorkManagerModule.kt
-│
-├── work/
-│   └── PaymentReminderWorker.kt        Worker diario de notificaciones
-│
-├── utils/
-│   └── NotificationHelper.kt
-│
-├── FinanceApplication.kt
-└── MainActivity.kt
+│       └── GetUpcomingPaymentsUseCase.kt
+└── test/java/com/finanzas/personales/domain/
+    ├── models/                          PurchaseTest, PaymentDueTest, CreditCardTest
+    └── usecases/                        CalculateCardPaymentUseCaseTest, GetUpcomingPaymentsUseCaseTest
 ```
+
+### `:core:data`
+```
+core/data/
+├── schemas/                             Esquemas JSON exportados por Room (v6+)
+└── src/main/java/com/finanzas/personales/
+    ├── data/
+    │   ├── local/
+    │   │   ├── dao/                     CreditCardDao, PurchaseDao, SavingsAccountDao,
+    │   │   │                            ExpenseDao, IncomeDao, CardPaymentDao
+    │   │   ├── entities/                CreditCardEntity, PurchaseEntity, SavingsAccountEntity,
+    │   │   │                            ExpenseEntity, IncomeEntity, CardPaymentEntity
+    │   │   └── database/                FinanceDatabase (v6), Migrations (1→6),
+    │   │                                Converters, DatabaseCallback
+    │   ├── mapper/
+    │   │   └── Mappers.kt               Extensiones toDomain / toEntity
+    │   ├── models/
+    │   │   └── BackupData.kt            DTOs del formato de backup v2.0
+    │   └── repository/
+    │       ├── FinanceRepositoryImpl.kt Implementación completa con transacciones Room
+    │       └── BackupService.kt         Exportación/importación JSON v2.0
+    └── di/
+        ├── DatabaseModule.kt            Provee FinanceDatabase y DAOs (migraciones 1→6)
+        └── RepositoryModule.kt          Enlaza FinanceRepositoryImpl → FinanceRepository
+```
+
+### `:core:ui`
+```
+core/ui/src/main/java/com/finanzas/personales/ui/
+├── components/
+│   ├── AddExpenseDialog.kt
+│   ├── AddIncomeDialog.kt
+│   ├── AddPaymentDialog.kt
+│   ├── AddPurchaseDialog.kt
+│   ├── AddTransactionDialog.kt
+│   ├── AnimatedListItem.kt
+│   ├── ChartCard.kt
+│   ├── CreditCardItem.kt
+│   ├── FinancialSummaryCard.kt
+│   ├── SavingsAccountItem.kt
+│   └── TransactionItem.kt
+└── theme/
+    ├── Color.kt
+    ├── Shape.kt
+    ├── Theme.kt
+    └── Type.kt
+```
+
+### `:feature:*`
+- **`:feature:home`** → `HomeScreen.kt`, `HomeViewModel.kt`
+- **`:feature:cards`** → `CreditCardsScreen.kt`, `CreditCardsViewModel.kt`, `CardDetailScreen.kt`, `CardDetailViewModel.kt`, `AddEditCardScreen.kt`, `AddEditCardViewModel.kt`
+- **`:feature:accounts`** → `SavingsAccountsScreen.kt`, `SavingsAccountsViewModel.kt`, `AccountDetailScreen.kt`, `AccountDetailViewModel.kt`, `AddEditAccountScreen.kt`, `AddEditAccountViewModel.kt`
+- **`:feature:transactions`** → `TransactionsScreen.kt`, `TransactionsViewModel.kt`, `TransactionUiModel.kt`
+- **`:feature:reports`** → `ReportsScreen.kt`, `ReportsViewModel.kt`
+- **`:feature:settings`** → `SettingsScreen.kt`, `SettingsViewModel.kt`
 
 ---
 
 ## Arquitectura
 
 ```
-UI (Compose + ViewModel)
+UI (:feature:* + :core:ui — Compose + ViewModel)
         ↓ StateFlow / collectAsState
-Domain (UseCases + Models)
+Domain (:core:domain — UseCases + Models + Repository interface)
         ↓ suspend / Flow
-Data (Repository → DAOs → Room)
+Data (:core:data — RepositoryImpl → DAOs → Room)
 ```
 
-- **Reactividad**: Los ViewModels observan Flows de Room. Cualquier escritura en la BD actualiza automáticamente todas las pantallas suscritas.
-- **Inyección**: Hilt provee DAOs, repositorio, use cases y WorkManager.
-- **Navegación**: 5 pestañas principales via `HorizontalPager` (swipe habilitado). Pantallas de detalle apilan sobre el pager via `NavHost`.
+- **Reactividad**: Los ViewModels observan `Flow`s de Room. Cualquier escritura en la BD actualiza automáticamente todas las pantallas suscritas.
+- **Inyección**: Hilt provee DAOs, repositorio, casos de uso y WorkManager entre módulos.
+- **Navegación**: 5 pestañas principales vía `HorizontalPager` (swipe habilitado) en `:app`. Las pantallas de detalle se apilan sobre el pager mediante `NavHost`.
 
 ---
 
